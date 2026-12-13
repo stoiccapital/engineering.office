@@ -24,6 +24,8 @@ import {
   type PlanGroup,
 } from '@/components/QuartalPlanTable'
 import { Section } from '@/components/ui/section'
+import { ExportMenu } from '@/components/ui/export-menu'
+import { buildPlanExportSheets, planExportFilename } from '@/lib/plan-export'
 import { Num } from '@/components/ui/num'
 import { StateCycle } from '@/components/ui/state-cycle'
 import { useFullscreen } from '@/components/ui/use-fullscreen'
@@ -145,6 +147,11 @@ export function TeamOverview() {
         contentClassName={cn(isFullscreen && 'flex min-h-0 flex-1 flex-col')}
         action={
           <div className="flex items-center gap-1">
+            <ExportMenu
+              filename={planExportFilename(year, quarter)}
+              buildSheets={() => buildPlanExportSheets({ plan, year, quarter, groups })}
+              disabled={plan.employees.length === 0}
+            />
             <TeamFilterToggle value={teamFilter} onChange={setTeamFilter} />
             <FullscreenToggle isFullscreen={isFullscreen} onToggle={toggleFullscreen} />
           </div>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Section } from '@/components/ui/section'
 import { Button } from '@/components/ui/button'
+import { ExportMenu } from '@/components/ui/export-menu'
 import { LoadingCard } from '@/components/ui/loading-card'
 import { useActivity } from '@/activity-store'
 import type { ActivityEvent, ActivityKind, ModuleId } from '@/types'
@@ -111,6 +112,28 @@ export function Aktivitaet() {
                 </option>
               ))}
             </select>
+            <ExportMenu
+              filename={`aktivitaet-${new Date().toISOString().slice(0, 10)}-${days}t`}
+              buildSheets={() => [
+                {
+                  name: 'Aktivität',
+                  columnOrder: ['Datum', 'Uhrzeit', 'Benutzer', 'Ereignis', 'Modul', 'Aktion', 'Ziel', 'Detail', 'Zeitstempel (UTC)'],
+                  columnWidths: { 'Detail': 40, 'Aktion': 22, 'Ziel': 24, 'Zeitstempel (UTC)': 24 },
+                  rows: filtered.map((e) => ({
+                    'Datum': fmtPart(e.ts, { day: '2-digit', month: '2-digit', year: 'numeric' }),
+                    'Uhrzeit': fmtPart(e.ts, { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+                    'Benutzer': e.user,
+                    'Ereignis': KIND_LABEL[e.kind],
+                    'Modul': e.module ? (MODULE_LABELS[e.module as ModuleId] ?? e.module) : '',
+                    'Aktion': e.action ?? '',
+                    'Ziel': e.target ?? '',
+                    'Detail': detailText(e),
+                    'Zeitstempel (UTC)': e.ts,
+                  })),
+                },
+              ]}
+              disabled={filtered.length === 0}
+            />
             <Button variant="outline" size="sm" onClick={() => void load()}>
               <RefreshCw className="mr-1 h-3.5 w-3.5" /> Neu laden
             </Button>
@@ -166,7 +189,7 @@ export function Aktivitaet() {
 function StatCard({ label, value }: { label: string; value: number }) {
   return (
     <div className="rounded-md border bg-card p-3">
-      <div className="text-[11px] font-medium uppercase tracking-[0.02em] text-muted-foreground">
+      <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
         {label}
       </div>
       <div className="mt-1 font-mono text-lg font-semibold tabular-nums">
@@ -186,6 +209,10 @@ function fmtTs(iso: string): string {
     minute: '2-digit',
     timeZone: 'Europe/Berlin',
   })
+}
+
+function fmtPart(iso: string, opts: Intl.DateTimeFormatOptions): string {
+  return new Date(iso).toLocaleString('de-DE', { ...opts, timeZone: 'Europe/Berlin' })
 }
 
 function detailText(e: ActivityEvent): string {

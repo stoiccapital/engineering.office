@@ -3,7 +3,12 @@ import { Trash2, Plus, Lock, Unlock, Flame } from 'lucide-react'
 import { useForecast } from '@/store'
 import { derive } from '@/types'
 import type { ProjectRow } from '@/types'
+import { findProjekt, useProjektlisteRows } from '@/lib/project-lookup'
+import { ExportMenu } from '@/components/ui/export-menu'
+import { FilterSelect } from '@/components/ui/filter-select'
+import { EmployeeAttach } from './EmployeeAttach'
 import { NumCell } from './NumCell'
+import { ProjectAttach } from './ProjectAttach'
 import { TextCell } from './TextCell'
 import { FlagToggle } from './FlagToggle'
 import { fmtEUR } from '@/lib/format'
@@ -82,6 +87,32 @@ export function ForecastTable() {
       action={
         <div className="flex items-center gap-2">
           <PMFilter value={pmFilter} onChange={setPmFilter} pms={pms} />
+          <ExportMenu
+            filename={`forecast-${period?.year ?? ''}-${period?.quarter ?? ''}`}
+            buildSheets={() => [
+              {
+                name: 'Forecast',
+                rows: filteredRows.map((r) => ({
+                  'Projekt-Nr.': r.projNr,
+                  'Projektname': r.projektname,
+                  'PL DE': r.projektleiterDE,
+                  'PL PLN': r.projektleiterPL,
+                  'Leistung': r.leistung,
+                  'Forecast DE': r.forecastDE ?? '',
+                  'Flag DE': r.flagDE,
+                  'Forecast PL': r.forecastPL ?? '',
+                  'Flag PL': r.flagPL,
+                  'Abgerechnet DE': r.abgerechnetDE ?? '',
+                  'Abgerechnet PL': r.abgerechnetPL ?? '',
+                  'Leistungsstand DE %': r.leistungsstandDE != null ? r.leistungsstandDE * 100 : '',
+                  'Leistungsstand PL %': r.leistungsstandPL != null ? r.leistungsstandPL * 100 : '',
+                  'Priorität': r.prio ? 'ja' : '',
+                })),
+                columnWidths: { 'Projektname': 36, 'Leistung': 36, 'Projekt-Nr.': 12 },
+              },
+            ]}
+            disabled={!period || filteredRows.length === 0}
+          />
           <LockToggle locked={locked} onToggle={() => setLocked((v) => !v)} />
           <ForecastLegend />
           <FullscreenToggle isFullscreen={isFullscreen} onToggle={toggleFullscreen} />
@@ -109,8 +140,8 @@ export function ForecastTable() {
             <col className="w-10" />
           </colgroup>
 
-          <thead className="sticky top-0 z-20 bg-card shadow-[inset_0_-1px_0_hsl(var(--border))]">
-            <tr>
+          <thead className="sticky top-0 z-20 bg-muted/40">
+            <tr className="border-b">
               {groups.map((g, i) => (
                 <th
                   key={i}
@@ -121,7 +152,7 @@ export function ForecastTable() {
                 </th>
               ))}
             </tr>
-            <tr className="border-b bg-muted">
+            <tr className="border-b">
               <Th>PRIO</Th>
               <Th>PL DE</Th>
               <Th>PL PLN</Th>
@@ -214,25 +245,62 @@ function Row({
 }) {
   const d = derive(row)
   const ro = locked
+  const projektliste = useProjektlisteRows()
   return (
     <tr className="border-b last:border-b-0 hover:bg-accent">
       <Td>
         <PrioCell row={row} onUpdate={onUpdate} readOnly={ro} />
       </Td>
       <Td>
-        <TextCell value={row.projektleiterDE} onChange={(v) => onUpdate({ projektleiterDE: v })} placeholder="…" readOnly={ro} />
-      </Td>
-      <Td>
-        <TextCell value={row.projektleiterPL} onChange={(v) => onUpdate({ projektleiterPL: v })} placeholder="…" readOnly={ro} />
-      </Td>
-      <Td>
-        <TextCell
-          value={row.projektname}
-          onChange={(v) => onUpdate({ projektname: v })}
-          placeholder="Projektname"
-          readOnly={ro}
-          multiline
+        <EmployeeAttach
+          value={row.projektleiterDE}
+          onChange={(v) => onUpdate({ projektleiterDE: v })}
+          disabled={ro}
+          branch="de"
         />
+      </Td>
+      <Td>
+        <EmployeeAttach
+          value={row.projektleiterPL}
+          onChange={(v) => onUpdate({ projektleiterPL: v })}
+          disabled={ro}
+          branch="pl"
+        />
+      </Td>
+      <Td>
+        <div className="space-y-0.5">
+          <ProjectAttach
+            projectId={row.projectId}
+            onChange={(id) => {
+              if (id) {
+                // Sync stored name for backward compat with consumers that
+                // still read row.projektname directly (exports, reports).
+                const p = findProjekt(projektliste, id)
+                onUpdate({ projectId: id, projektname: p?.projekt ?? row.projektname })
+              } else {
+                onUpdate({ projectId: undefined })
+              }
+            }}
+            disabled={ro}
+            compact
+          />
+          {(() => {
+            // Read-through (docs/principles.md §1): when linked, show the
+            // catalog's CURRENT name, not the stored copy. Catalog renames
+            // propagate here on next render. Free-text rows keep their value.
+            const linked = findProjekt(projektliste, row.projectId)
+            const displayName = linked?.projekt ?? row.projektname
+            return (
+              <TextCell
+                value={displayName}
+                onChange={(v) => onUpdate({ projektname: v })}
+                placeholder="Projektname"
+                readOnly={ro || !!row.projectId}
+                multiline
+              />
+            )
+          })()}
+        </div>
       </Td>
       <Td>
         <TextCell value={row.projNr} onChange={(v) => onUpdate({ projNr: v })} placeholder="26D000" className="font-mono text-xs" readOnly={ro} />
@@ -354,20 +422,13 @@ function PMFilter({
   pms: string[]
 }) {
   return (
-    <select
+    <FilterSelect
       value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className="rounded-md border bg-card px-2.5 py-1.5 text-xs font-medium text-foreground outline-none transition-colors hover:bg-accent focus:ring-1 focus:ring-ring"
+      onChange={onChange}
+      options={[...pms, { value: '__unassigned__', label: 'Ohne Zuordnung' }]}
+      allLabel="Alle Projektleiter"
       title="Nach Projektleiter filtern"
-    >
-      <option value="all">Alle Projektleiter</option>
-      {pms.map((pm) => (
-        <option key={pm} value={pm}>
-          {pm}
-        </option>
-      ))}
-      <option value="__unassigned__">Ohne Zuordnung</option>
-    </select>
+    />
   )
 }
 

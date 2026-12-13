@@ -17,6 +17,10 @@ export type ProjectRow = {
   leistungsstandPL: number | null // 0..1
   prio?: boolean
   prioAllowOvertime?: boolean
+  // Link to the Projektliste catalog (one source of truth for projects).
+  // When set, projektname is kept in sync with the catalog's row on read;
+  // the stored field stays for backward compat with legacy free-text rows.
+  projectId?: string
 }
 
 export type Quarter = 'Q1' | 'Q2' | 'Q3' | 'Q4'
@@ -68,6 +72,10 @@ export type WeekTodo = {
   carriedOver?: boolean
   carriedFrom?: { week: number; empIndex: number; todoId: string }
   carriedCount?: number
+  // Optional link to a Projektliste row (see projektliste-store). Users attach
+  // a project via `#` autocomplete inside the todo textarea (QuartalPlanTable).
+  // Independent of `text` and `tone` — tone still comes from text keywords.
+  projectId?: string
 }
 
 export type Branch = 'de' | 'pl'
@@ -116,6 +124,7 @@ type LegacyTodo = {
   carriedOver?: boolean
   carriedFrom?: { week: number; empIndex: number; todoId: string }
   carriedCount?: number
+  projectId?: string
 }
 type LegacyPoolTask = { id: string; text: string; empIndex?: number }
 type LegacyPlan = Omit<QuartalPlan, 'employees' | 'todos' | 'pool'> & {
@@ -151,6 +160,7 @@ export function migratePlan(input: QuartalPlan | LegacyPlan | null | undefined):
       carriedOver: t.carriedOver,
       carriedFrom: t.carriedFrom,
       carriedCount: t.carriedCount,
+      projectId: t.projectId,
     }))
   }
   // Pool tasks without an empIndex (shipped before the per-employee split)
@@ -420,6 +430,10 @@ export const PL_BRANCH_LABELS: Record<PlBranchStatus, string> = {
 
 export type RechnungsplanRow = {
   id: string
+  // Link to the Projektliste catalog. When set, projNr/projektname/pl read
+  // from the catalog's row; stored fields remain for backward compat with
+  // legacy free-text rows.
+  projectId?: string
   projNr: string
   projektname: string
   pl: string // Projektleiter-Kürzel, Freitext

@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
+import * as Popover from '@radix-ui/react-popover'
 import { usePlan, cellKey, type TeamFilter } from '@/plan-store'
+import { useProjektliste } from '@/projektliste-store'
 import { useRoster } from '@/roster-store'
 import type { Roster, RosterEmployee } from '@/types'
 import { useForecast } from '@/store'
@@ -21,6 +23,8 @@ import {
 import { cn } from '@/lib/utils'
 import { ArrowRightLeft, ChevronDown, ChevronRight, Flame, GripVertical, Plus, X } from 'lucide-react'
 import { useFullscreen } from '@/components/ui/use-fullscreen'
+import { ExportMenu } from '@/components/ui/export-menu'
+import { buildPlanExportSheets, planExportFilename } from '@/lib/plan-export'
 import { FullscreenToggle } from '@/components/ui/fullscreen-toggle'
 import { Section } from '@/components/ui/section'
 import { AlwaysOnScrollbar } from '@/components/ui/always-on-scrollbar'
@@ -65,10 +69,11 @@ export function todoTone(text: string): TodoTone {
 }
 
 export const TONE_CLASSES: Record<Exclude<TodoTone, null>, string> = {
-  red: 'text-red-700 dark:text-red-200 border-l-2 border-red-500 pl-1.5 bg-red-500/15',
-  green: 'text-emerald-600 border-l-2 border-emerald-500 pl-1.5',
-  yellow: 'text-amber-600 border-l-2 border-amber-500 pl-1.5',
-  blue: 'text-sky-600 border-l-2 border-sky-500 pl-1.5',
+  red: 'text-destructive border-l-2 border-destructive pl-1.5 bg-destructive/10',
+  green: 'text-success border-l-2 border-success pl-1.5',
+  yellow: 'text-warning border-l-2 border-warning pl-1.5',
+  blue: 'text-info border-l-2 border-info pl-1.5',
+  // orange/purple: keine Token – Produktentscheidung offen (siehe docs/audits/2026-11-27-ui.md)
   orange: 'text-orange-600 border-l-2 border-orange-500 pl-1.5',
   purple: 'text-violet-600 border-l-2 border-violet-500 pl-1.5',
 }
@@ -76,10 +81,10 @@ export const TONE_CLASSES: Record<Exclude<TodoTone, null>, string> = {
 export const URLAUB_DAYS_LABELS = ['Mo', 'Di', 'Mi', 'Do', 'Fr'] as const
 
 const LEGEND_CLASSES: Record<Exclude<TodoTone, null>, string> = {
-  red: 'text-red-600 border-l-2 border-red-500',
-  green: 'text-emerald-600 border-l-2 border-emerald-500',
-  yellow: 'text-amber-600 border-l-2 border-amber-500',
-  blue: 'text-sky-600 border-l-2 border-sky-500',
+  red: 'text-destructive border-l-2 border-destructive',
+  green: 'text-success border-l-2 border-success',
+  yellow: 'text-warning border-l-2 border-warning',
+  blue: 'text-info border-l-2 border-info',
   orange: 'text-orange-600 border-l-2 border-orange-500',
   purple: 'text-violet-600 border-l-2 border-violet-500',
 }
@@ -251,6 +256,11 @@ export function QuartalPlanTable() {
               <Plus className="h-3.5 w-3.5" />
               Aus Roster
             </button>
+            <ExportMenu
+              filename={planExportFilename(year, quarter)}
+              buildSheets={() => buildPlanExportSheets({ plan, year, quarter, groups })}
+              disabled={plan.employees.length === 0}
+            />
             <TeamFilterToggle value={teamFilter} onChange={setTeamFilter} />
             <PlanLegend />
             <FullscreenToggle isFullscreen={isFullscreen} onToggle={toggleFullscreen} />
@@ -1001,12 +1011,128 @@ function TodoRow({
     transition,
     opacity: isDragging ? 0.4 : 1,
   }
+
+  // --- Project attach via `#` autocomplete (Projektliste) -------------------
+  const taRef = useRef<HTMLTextAreaElement | null>(null)
+  const projektlisteDoc = useProjektliste((s) => s.doc)
+  const projektlisteStatus = useProjektliste((s) => s.status)
+  const loadProjektliste = useProjektliste((s) => s.load)
+  const projektRows = projektlisteDoc?.rows ?? []
+  const attachedProject = useMemo(
+    () => (todo.projectId ? projektRows.find((r) => r.id === todo.projectId) : undefined),
+    [todo.projectId, projektRows],
+  )
+
+  type HashState = { query: string; hashPos: number }
+  const [hashState, setHashState] = useState<HashState | null>(null)
+  const [pickerIdx, setPickerIdx] = useState(0)
+  // Second entry point: click-to-open dropdown (mouse-first). Uses its own
+  // query state since there is no textarea context to parse.
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [pickerQuery, setPickerQuery] = useState('')
+  const [pickerBtnIdx, setPickerBtnIdx] = useState(0)
+
+  // Lazy-load Projektliste the first time either picker is triggered.
+  useEffect(() => {
+    if ((hashState || pickerOpen) && projektlisteStatus === 'idle') void loadProjektliste()
+  }, [hashState, pickerOpen, projektlisteStatus, loadProjektliste])
+
+  // Reset button-picker state when it closes.
+  useEffect(() => {
+    if (!pickerOpen) {
+      setPickerQuery('')
+      setPickerBtnIdx(0)
+    }
+  }, [pickerOpen])
+
+  function filterRows(query: string) {
+    const q = query.toLowerCase().trim()
+    const rows = q
+      ? projektRows.filter(
+          (r) =>
+            r.projekt.toLowerCase().includes(q) ||
+            r.fachbereich.toLowerCase().includes(q) ||
+            r.projektleiter.toLowerCase().includes(q),
+        )
+      : projektRows
+    return rows.slice(0, 8)
+  }
+  const filtered = useMemo(
+    () => (hashState ? filterRows(hashState.query) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [hashState, projektRows],
+  )
+  const buttonFiltered = useMemo(
+    () => (pickerOpen ? filterRows(pickerQuery) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pickerOpen, pickerQuery, projektRows],
+  )
+
+  // Clamp selected index if the filter list shrinks under the cursor.
+  useEffect(() => {
+    if (pickerIdx > 0 && pickerIdx >= filtered.length) setPickerIdx(0)
+  }, [pickerIdx, filtered.length])
+
+  function detectHash(text: string, caret: number): HashState | null {
+    const upToCursor = text.slice(0, caret)
+    // Hash must start at buffer start or after whitespace; query excludes
+    // whitespace and further `#` so typing a space ends the picker.
+    const m = upToCursor.match(/(?:^|\s)#([^\s#]*)$/)
+    if (!m) return null
+    return { query: m[1]!, hashPos: caret - m[1]!.length - 1 }
+  }
+
+  const handleText = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const text = e.target.value
+    onUpdate({ text })
+    const next = detectHash(text, e.target.selectionStart)
+    setHashState(next)
+    setPickerIdx(0)
+  }
+
+  const pickProject = (rowId: string) => {
+    if (!hashState) return
+    const el = taRef.current
+    const caret = el?.selectionStart ?? todo.text.length
+    const before = todo.text.slice(0, hashState.hashPos)
+    const after = todo.text.slice(caret)
+    // Clean the glue: collapse double spaces left behind by the strip.
+    const cleaned = (before + after).replace(/ {2,}/g, ' ').replace(/ +$/, '').trim()
+    onUpdate({ text: cleaned, projectId: rowId })
+    setHashState(null)
+  }
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!hashState) return
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      setHashState(null)
+      return
+    }
+    if (filtered.length === 0) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setPickerIdx((i) => (i + 1) % filtered.length)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setPickerIdx((i) => (i - 1 + filtered.length) % filtered.length)
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      const p = filtered[pickerIdx] ?? filtered[0]
+      if (p) pickProject(p.id)
+    } else if (e.key === 'Tab') {
+      e.preventDefault()
+      const p = filtered[pickerIdx] ?? filtered[0]
+      if (p) pickProject(p.id)
+    }
+  }
+
   return (
     <div
       ref={setNodeRef}
       style={style}
       className={cn(
-        'group flex flex-col gap-0.5 rounded px-1.5 py-0.5',
+        'group relative flex flex-col gap-0.5 rounded px-1.5 py-0.5',
         tone ? TONE_CLASSES[tone] : 'hover:bg-muted',
         isDragging && 'z-20 ring-1 ring-ring',
         isCarriedOrigin && 'opacity-55 grayscale',
@@ -1026,10 +1152,119 @@ function TodoRow({
           </button>
         )}
         <div className="min-w-0 flex-1 overflow-hidden">
+          {attachedProject ? (
+            <button
+              type="button"
+              onClick={() => onUpdate({ projectId: undefined })}
+              disabled={isCarriedOrigin}
+              className="mb-0.5 inline-flex max-w-full items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60"
+              title={`Projekt entfernen: ${attachedProject.projekt}`}
+            >
+              <span className="truncate">{attachedProject.projekt}</span>
+              <X className="h-2.5 w-2.5 shrink-0" />
+            </button>
+          ) : (
+            !effectiveLocked && (
+              <Popover.Root open={pickerOpen} onOpenChange={setPickerOpen}>
+                <Popover.Trigger asChild>
+                  <button
+                    type="button"
+                    className="mb-0.5 inline-flex items-center gap-1 rounded border border-dashed border-border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100"
+                    title="Projekt zuordnen"
+                  >
+                    <Plus className="h-2.5 w-2.5" />
+                    Projekt
+                  </button>
+                </Popover.Trigger>
+                <Popover.Portal>
+                  <Popover.Content
+                    align="start"
+                    side="bottom"
+                    sideOffset={4}
+                    className="z-50 w-80 rounded-md border bg-card p-1 focus:outline-none"
+                    onOpenAutoFocus={(e) => {
+                      // Keep auto-focus for the search input; prevents Popover
+                      // from stealing it back to the trigger.
+                      e.preventDefault()
+                    }}
+                  >
+                    <input
+                      autoFocus
+                      value={pickerQuery}
+                      onChange={(e) => {
+                        setPickerQuery(e.target.value)
+                        setPickerBtnIdx(0)
+                      }}
+                      onKeyDown={(e) => {
+                        if (buttonFiltered.length === 0) return
+                        if (e.key === 'ArrowDown') {
+                          e.preventDefault()
+                          setPickerBtnIdx((i) => (i + 1) % buttonFiltered.length)
+                        } else if (e.key === 'ArrowUp') {
+                          e.preventDefault()
+                          setPickerBtnIdx(
+                            (i) => (i - 1 + buttonFiltered.length) % buttonFiltered.length,
+                          )
+                        } else if (e.key === 'Enter') {
+                          e.preventDefault()
+                          const p = buttonFiltered[pickerBtnIdx] ?? buttonFiltered[0]
+                          if (p) {
+                            onUpdate({ projectId: p.id })
+                            setPickerOpen(false)
+                          }
+                        }
+                      }}
+                      placeholder="Projekt suchen…"
+                      className="mb-1 w-full rounded bg-transparent px-2 py-1 text-xs outline-none placeholder:text-muted-foreground"
+                    />
+                    <div className="max-h-56 overflow-y-auto">
+                      {buttonFiltered.length === 0 ? (
+                        <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                          {projektlisteStatus === 'loading'
+                            ? 'Projekte werden geladen …'
+                            : 'Kein Projekt gefunden.'}
+                        </div>
+                      ) : (
+                        buttonFiltered.map((row, i) => (
+                          <button
+                            key={row.id}
+                            type="button"
+                            onClick={() => {
+                              onUpdate({ projectId: row.id })
+                              setPickerOpen(false)
+                            }}
+                            onMouseEnter={() => setPickerBtnIdx(i)}
+                            className={cn(
+                              'flex w-full flex-col items-stretch rounded px-2 py-1 text-left',
+                              i === pickerBtnIdx
+                                ? 'bg-accent text-foreground'
+                                : 'hover:bg-muted',
+                            )}
+                          >
+                            <span className="line-clamp-2 text-xs font-medium leading-snug">
+                              {row.projekt || <span className="italic text-muted-foreground">ohne Namen</span>}
+                            </span>
+                            {(row.fachbereich || row.projektleiter) && (
+                              <span className="truncate text-[10px] text-muted-foreground">
+                                {[row.fachbereich, row.projektleiter].filter(Boolean).join(' · ')}
+                              </span>
+                            )}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </Popover.Content>
+                </Popover.Portal>
+              </Popover.Root>
+            )
+          )}
           <textarea
+            ref={taRef}
             value={todo.text}
-            onChange={(e) => onUpdate({ text: e.target.value })}
-            placeholder="Aufgabe…"
+            onChange={handleText}
+            onKeyDown={onKeyDown}
+            onBlur={() => setHashState(null)}
+            placeholder={attachedProject ? 'Aufgabe…' : 'Aufgabe… (# für Projekt)'}
             rows={1}
             readOnly={isCarriedOrigin}
             className={cn(
@@ -1039,6 +1274,50 @@ function TodoRow({
             )}
             style={{ fieldSizing: 'content' } as React.CSSProperties}
           />
+          {hashState && (
+            <div
+              role="listbox"
+              aria-label="Projekt wählen"
+              className="absolute left-0 z-30 mt-1 max-h-56 w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-md border bg-card"
+            >
+              {filtered.length === 0 ? (
+                <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                  {projektlisteStatus === 'loading'
+                    ? 'Projekte werden geladen …'
+                    : 'Kein Projekt gefunden.'}
+                </div>
+              ) : (
+                filtered.map((row, i) => (
+                  <button
+                    key={row.id}
+                    role="option"
+                    aria-selected={i === pickerIdx}
+                    type="button"
+                    // onMouseDown so blur doesn't close the picker before the
+                    // click handler runs.
+                    onMouseDown={(e) => {
+                      e.preventDefault()
+                      pickProject(row.id)
+                    }}
+                    onMouseEnter={() => setPickerIdx(i)}
+                    className={cn(
+                      'flex w-full flex-col items-stretch px-2 py-1 text-left',
+                      i === pickerIdx ? 'bg-accent text-foreground' : 'hover:bg-muted',
+                    )}
+                  >
+                    <span className="line-clamp-2 text-xs font-medium leading-snug">
+                      {row.projekt || <span className="italic text-muted-foreground">ohne Namen</span>}
+                    </span>
+                    {(row.fachbereich || row.projektleiter) && (
+                      <span className="truncate text-[10px] text-muted-foreground">
+                        {[row.fachbereich, row.projektleiter].filter(Boolean).join(' · ')}
+                      </span>
+                    )}
+                  </button>
+                ))
+              )}
+            </div>
+          )}
         </div>
         {!isCarriedOrigin && (
           <button

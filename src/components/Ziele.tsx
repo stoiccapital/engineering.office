@@ -29,6 +29,7 @@ import { fmtDecimal, fmtEUR, fmtPct } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { logActivity } from '@/activity-store'
 import { useFullscreen } from '@/components/ui/use-fullscreen'
+import { ExportMenu } from '@/components/ui/export-menu'
 import { FullscreenToggle } from '@/components/ui/fullscreen-toggle'
 
 // Dashboard page — read-only FTE pool summary. Lives under the Ziele sidebar
@@ -75,7 +76,38 @@ export function ZieleTeamsPage() {
         isFullscreen && 'h-screen w-screen overflow-auto bg-background p-4',
       )}
     >
-      <div className="flex justify-end">
+      <div className="flex items-center justify-end gap-2">
+        <ExportMenu
+          filename={`ziele-${ziele.year}`}
+          buildSheets={() => {
+            const teamRows = ziele.branches.flatMap((b) =>
+              b.teams.map((t) => ({
+                'NL': b.id.toUpperCase(),
+                'Team': t.name,
+                'Operative Personen': t.people.filter((p) => (p.role ?? 'team') === 'team').length,
+                'FTE H1': t.people.reduce((s, p) => s + (p.fte?.h1 ?? 0), 0),
+                'FTE H2': t.people.reduce((s, p) => s + (p.fte?.h2 ?? 0), 0),
+              })),
+            )
+            const peopleRows = ziele.branches.flatMap((b) =>
+              b.teams.flatMap((t) =>
+                t.people.map((p) => ({
+                  'NL': b.id.toUpperCase(),
+                  'Team': t.name,
+                  'Person': p.name,
+                  'Rolle': p.role ?? 'team',
+                  'FTE H1': p.fte?.h1 ?? 0,
+                  'FTE H2': p.fte?.h2 ?? 0,
+                })),
+              ),
+            )
+            return [
+              { name: 'Teams', rows: teamRows },
+              { name: 'Personen', rows: peopleRows },
+            ]
+          }}
+          disabled={!ziele || ziele.branches.length === 0}
+        />
         <FullscreenToggle isFullscreen={isFullscreen} onToggle={toggleFullscreen} />
       </div>
       <LockBar
@@ -494,9 +526,9 @@ function TeamTile({
       <div className="truncate text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
         {name}
       </div>
-      <div className="mt-0.5 font-mono text-base font-semibold tabular-nums">
+      <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums">
         {fmtDecimal(effective, 2)}{' '}
-        <span className="text-[10px] opacity-70">FTE</span>
+        <span className="text-xs opacity-70">FTE</span>
       </div>
       <div className="mt-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
         {fmtDecimal(operative, 2)} + {fmtDecimal(overheadAlloc, 2)}{' '}
@@ -539,7 +571,7 @@ function OverheadBadge({
     tone === 'blue' ? 'bg-info' : tone === 'violet' ? 'bg-foreground/40' : 'bg-success'
   return (
     <div className="flex flex-col rounded border bg-card px-2 py-1.5">
-      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.02em] text-muted-foreground">
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
         <span className={cn('h-1.5 w-1.5 rounded-full', dotClass)} />
         {label}
       </span>
@@ -1055,7 +1087,7 @@ function TotalLine({ label, v, big }: { label: string; v: number; big?: boolean 
   return (
     <div className="flex items-baseline justify-between gap-2">
       <span className="text-xs text-muted-foreground">{label}</span>
-      <span className={cn('num tabular-nums font-mono', big ? 'text-base font-semibold' : 'text-sm')}>
+      <span className={cn('num tabular-nums font-mono', big ? 'text-lg font-semibold' : 'text-sm')}>
         {fmtEUR(v)} €
       </span>
     </div>

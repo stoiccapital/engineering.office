@@ -14,6 +14,7 @@ import {
 import * as XLSX from 'xlsx'
 import { Section } from '@/components/ui/section'
 import { Button } from '@/components/ui/button'
+import { FilterSelect } from '@/components/ui/filter-select'
 import { LoadingCard } from '@/components/ui/loading-card'
 import {
   totalSums,
@@ -33,6 +34,7 @@ import { fmtEUR } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useFullscreen } from '@/components/ui/use-fullscreen'
 import { FullscreenToggle } from '@/components/ui/fullscreen-toggle'
+import { EmployeeAttach } from './EmployeeAttach'
 
 const STATUS_CHIP: Record<string, string> = {
   'in Bearbeitung': 'bg-warning-soft text-warning',
@@ -140,18 +142,13 @@ export function Projektliste() {
                 className="h-8 w-56 rounded-md border border-input bg-background pl-7 pr-2 text-xs outline-none focus:ring-1 focus:ring-ring"
               />
             </div>
-            <select
+            <FilterSelect
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-            >
-              <option value="">Alle Status</option>
-              {statusOptions.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
+              onChange={setStatusFilter}
+              options={statusOptions}
+              allLabel="Alle Status"
+              allValue=""
+            />
             <input
               ref={fileRef}
               type="file"
@@ -488,7 +485,7 @@ const Row = memo(function Row({
         </span>
       </td>
       <td className="px-2 py-1">
-        <TextCell value={row.projektleiter} onChange={(v) => onUpdate(row.id, { projektleiter: v })} placeholder="PL" />
+        <EmployeeAttach value={row.projektleiter} onChange={(v) => onUpdate(row.id, { projektleiter: v })} />
       </td>
       <td className="px-2 py-1">
         <select
@@ -704,9 +701,9 @@ function ImportPreviewDialog({
   return (
     <Dialog.Root open={!!preview} onOpenChange={(o) => !o && onCancel()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/20 backdrop-blur-sm" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-md border bg-card p-5">
-          <Dialog.Title className="text-base font-semibold">
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/20" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-lg border bg-background p-4 shadow-xl">
+          <Dialog.Title className="text-sm font-semibold">
             Import vorbereitet
           </Dialog.Title>
           <Dialog.Description className="mt-1 text-xs text-muted-foreground">
